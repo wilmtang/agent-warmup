@@ -169,4 +169,4 @@ scripts/warmup.log       Local log, ignored by git.
 
 ## License
 
-MIT
+AGPL-3.0
