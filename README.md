@@ -1,8 +1,26 @@
 # codex-warmup
 
-Schedule a tiny Codex CLI prompt from a trusted machine that is already logged in to a personal ChatGPT/Codex account.
+Schedule a tiny Codex CLI prompt from a trusted machine that is already logged in to a personal ChatGPT/Codex account. Its only job is to send one small message at a time you choose, so your weekly usage window re-anchors on a predictable schedule instead of drifting.
 
-This does not create more usage, bypass limits, or convert a rolling quota into a fixed reset. It only starts a small Codex run at the time you choose.
+## Why you'd want this
+
+Codex subscription limits (Plus/Pro) reset on a **rolling** basis, not on a fixed calendar clock. The weekly window is a 7‑day timer that **starts on your first message** and restores your quota 7 days later. Crucially, the timer for the *next* window does not begin until you send a message after the current one expires.
+
+So the reset time is wherever your first-message-after-reset happens to land. Skip a beat and it slides later every week.
+
+### A simple example
+
+Say your current weekly window started **Tuesday 04:05** and therefore resets the following **Tuesday 04:05**.
+
+- **You send a message right at reset (Tue 04:05).** The new 7‑day window anchors there, and your next reset stays pinned to Tuesday 04:05 — an off-hours time you'll never notice.
+- **You're busy and don't touch Codex until Friday 14:00.** The new window only starts then, so your reset has now *rolled* to Friday 14:00 — the middle of a workday. Do this a few weeks running and your reset keeps sliding, until you're hitting the wall mid-afternoon and waiting for a window that no longer opens while you sleep.
+
+This tool fires a one-word prompt (`hi`) via cron at your chosen time, so the window re-anchors at the same off-hours slot every week.
+
+### What this does and does not do
+
+- It **does** control *when* your rolling window anchors, keeping your reset predictable and off-hours.
+- It **does not** grant extra usage, raise limits, or turn a rolling quota into a fixed-calendar reset. You get the same quota either way — only the timing of the anchor changes.
 
 ## Quick Start
 
@@ -43,7 +61,7 @@ The default schedule is:
 5 4 * * 2
 ```
 
-That means every Tuesday at `04:05` in the machine's local timezone. On a UTC server, that is Tuesday `04:05 UTC`.
+That means every Tuesday at `04:05` in the machine's local timezone. On a UTC server, that is Tuesday `04:05 UTC`. Pick a time just after your own weekly reset and off your working hours.
 
 ## Configuration
 
@@ -73,6 +91,8 @@ CODEX_ATTEMPT_TIMEOUT_SECONDS="180"
 CRON_BLOCK_NAME="codex-warmup"
 CRON_SCHEDULE="5 4 * * 2"
 ```
+
+The prompt is kept to a single word and the run is locked down (`read-only` sandbox, `never` approvals, ephemeral session) so the warmup touches nothing and spends as little quota as possible.
 
 Path behavior:
 
@@ -126,15 +146,16 @@ CRON_BLOCK_NAME="codex-warmup"   # match scripts/.env if you changed it
 crontab -l | sed "/# BEGIN ${CRON_BLOCK_NAME}/,/# END ${CRON_BLOCK_NAME}/d" | crontab -
 ```
 
-## Why No GitHub Actions
+## Why Not GitHub Actions
 
-GitHub Actions is the wrong transport for a personal ChatGPT/Codex subscription.
+GitHub Actions is the wrong transport for a **personal** ChatGPT/Codex subscription. It is not that Codex can't run in CI — it's that there is no supported, durable way to run it there *on your subscription quota*. Every path either bills the wrong account or breaks on its own.
 
-Codex can run non-interactively, but a personal account does not expose a supported long-lived OAuth token flow like `claude setup-token`. The documented `CODEX_ACCESS_TOKEN` path is for Codex access tokens created from ChatGPT workspace admin settings, which are documented for Business and Enterprise workspaces.
+- **No headless token flow.** Codex can run non-interactively, but a personal account has no supported long-lived token for automation — there is no equivalent of Claude's `claude setup-token`. `codex login` runs a browser OAuth flow and stores short-lived credentials locally; it does not mint a CI credential.
+- **Managed/API tokens bill the wrong account.** An OpenAI API key works fine in Actions, but it draws on OpenAI Platform pay-as-you-go billing, not your ChatGPT/Codex subscription — so it defeats the entire point of a subscription warmup. Workspace-admin-issued tokens are an org (Business/Enterprise) feature, not something a personal account can create.
+- **Copying `~/.codex/auth.json` into Secrets breaks itself.** It may work for a run or two, then stop. The stored access token is short-lived, and OpenAI rotates the refresh token every time Codex refreshes. On your own machine Codex writes the new token back; in a CI runner the filesystem is ephemeral, so the rotated token is discarded and the next run presents an already-invalidated one. You'd also be putting a broad-scope credential for your whole ChatGPT account into CI, exposed to any workflow or PR that can read secrets — unsupported and needlessly risky.
+- **Scheduled workflows are unreliable anyway.** GitHub throttles `schedule:` triggers under load and auto-disables scheduled workflows after ~60 days of repo inactivity — the opposite of what you want for a set-and-forget weekly warmup.
 
-An OpenAI API key would work in GitHub Actions, but that uses OpenAI Platform billing, not a personal ChatGPT/Codex subscription quota. Copying `~/.codex/auth.json` into GitHub Secrets might appear to work for a while, but it is unsupported and turns a local browser session into a CI credential leak.
-
-For a personal subscription, use cron or systemd timers on a trusted machine where Codex is already logged in.
+For a personal subscription, use cron or a systemd timer on a trusted machine where Codex is already logged in.
 
 ## Files
 
