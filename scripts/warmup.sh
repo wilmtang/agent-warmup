@@ -86,9 +86,9 @@ while :; do
   # set -e would skip retry handling, so capture the command status manually.
   set +e
   if command -v timeout >/dev/null 2>&1; then
-    timeout "${CODEX_ATTEMPT_TIMEOUT_SECONDS}s" "${cmd[@]}"
+    timeout "${CODEX_ATTEMPT_TIMEOUT_SECONDS}s" "${cmd[@]}" < /dev/null
   else
-    "${cmd[@]}"
+    "${cmd[@]}" < /dev/null
   fi
   status=$?
   set -e
