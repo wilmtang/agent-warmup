@@ -24,10 +24,13 @@ crontab -l 2>/dev/null | awk -v block="${CRON_BLOCK_NAME}" '
   !skip { print }
 ' > "${tmp}" || true
 
-# Cron points at this clone's warmup script.
+# Cron points at this clone's warmup script — one line per schedule.
 {
   echo "# BEGIN ${CRON_BLOCK_NAME}"
-  echo "${CRON_SCHEDULE} ${SCRIPT_DIR}/warmup.sh"
+  while IFS= read -r sched; do
+    [ -z "${sched}" ] && continue
+    echo "${sched} ${SCRIPT_DIR}/warmup.sh"
+  done <<< "${CRON_SCHEDULE}"
   echo "# END ${CRON_BLOCK_NAME}"
 } >> "${tmp}"
 

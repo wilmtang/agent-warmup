@@ -92,6 +92,14 @@ CRON_BLOCK_NAME="codex-warmup"
 CRON_SCHEDULE="5 4 * * 2"
 ```
 
+`CRON_SCHEDULE` supports multiple newline-separated cron expressions. Each line becomes its own cron entry:
+
+```bash
+CRON_SCHEDULE="5 4 * * 2
+0 14 * * *
+1 19 * * *"
+```
+
 The prompt is kept to a single word and the run is locked down (`read-only` sandbox, `never` approvals, ephemeral session) so the warmup touches nothing and spends as little quota as possible.
 
 Path behavior:
