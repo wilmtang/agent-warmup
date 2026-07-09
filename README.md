@@ -61,7 +61,7 @@ The default schedule is:
 5 4 * * 2
 ```
 
-That means every Tuesday at `04:05` in the machine's local timezone. On a UTC server, that is Tuesday `04:05 UTC`. Pick a time just after your own weekly reset and off your working hours.
+That means every Tuesday at `04:05` in your `CRON_TIMEZONE`. The install script automatically converts it to the host machine's system timezone, so you never need to do the math yourself.
 
 ## Configuration
 
@@ -89,15 +89,26 @@ CODEX_MAX_RETRIES="5"
 CODEX_RETRY_DELAY_SECONDS="60"
 CODEX_ATTEMPT_TIMEOUT_SECONDS="180"
 CRON_BLOCK_NAME="codex-warmup"
+CRON_TIMEZONE="America/Los_Angeles"
 CRON_SCHEDULE="5 4 * * 2"
 ```
+
+### Timezone handling
+
+Set `CRON_TIMEZONE` to your local IANA timezone (e.g. `America/New_York`, `Europe/London`, `Asia/Tokyo`). Write your `CRON_SCHEDULE` entries in that timezone — `install-cron.sh` detects the host's system timezone and converts automatically.
+
+If `CRON_TIMEZONE` is not set, schedules are assumed to already be in the host's timezone (the original behavior).
+
+> **Note:** The conversion uses a static offset and does not track DST transitions. Schedules may shift by one hour across DST boundaries — negligible for a warmup script.
+
+### Multiple schedules
 
 `CRON_SCHEDULE` supports multiple newline-separated cron expressions. Each line becomes its own cron entry:
 
 ```bash
 CRON_SCHEDULE="5 4 * * 2
-0 14 * * *
-1 19 * * *"
+0 7 * * *
+1 12 * * *"
 ```
 
 The prompt is kept to a single word and the run is locked down (`read-only` sandbox, `never` approvals, ephemeral session) so the warmup touches nothing and spends as little quota as possible.

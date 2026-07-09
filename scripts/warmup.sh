@@ -52,7 +52,11 @@ mkdir -p "$(dirname -- "${log_file}")"
 exec >> "${log_file}" 2>&1
 
 timestamp() {
-  date -Is 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S%z'
+  if [ -n "${CRON_TIMEZONE:-}" ]; then
+    TZ="${CRON_TIMEZONE}" date -Is 2>/dev/null || TZ="${CRON_TIMEZONE}" date '+%Y-%m-%dT%H:%M:%S%z'
+  else
+    date -Is 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S%z'
+  fi
 }
 
 echo "=== $(timestamp) codex warmup starting ==="
