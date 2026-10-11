@@ -138,6 +138,14 @@ if [[ -n "$CRON_TZ" && "$CRON_TZ" != "$HOST_TZ" ]]; then
   fi
 fi
 
+# Cron's default PATH (/usr/bin:/bin) can miss codex or find a stale copy,
+# so pin the PATH to the codex this shell resolves.
+if ! CODEX_BIN="$(command -v codex)"; then
+  echo "ERROR: codex not found on PATH; install it before installing cron." >&2
+  exit 1
+fi
+CRON_PATH="$(dirname -- "${CODEX_BIN}"):/usr/bin:/bin"
+
 # Replace only this tool's managed cron block; leave the user's other jobs alone.
 tmp="$(mktemp)"
 crontab -l 2>/dev/null | awk -v block="${CRON_BLOCK_NAME}" '
@@ -154,7 +162,7 @@ crontab -l 2>/dev/null | awk -v block="${CRON_BLOCK_NAME}" '
     if $need_convert; then
       sched=$(convert_cron "$sched" "$CRON_TZ" "$HOST_TZ")
     fi
-    echo "${sched} ${SCRIPT_DIR}/warmup.sh"
+    echo "${sched} PATH=${CRON_PATH} ${SCRIPT_DIR}/warmup.sh"
   done <<< "${CRON_SCHEDULE}"
   echo "# END ${CRON_BLOCK_NAME}"
 } >> "${tmp}"

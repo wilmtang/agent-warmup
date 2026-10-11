@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Ensure user-level and homebrew bin directories are on PATH (e.g. in cron)
+export PATH="${HOME}/.local/bin:/opt/homebrew/bin:${PATH}"
+
 # Resolve paths from this script, so cron works from any current directory.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${CODEX_WARMUP_ENV:-${SCRIPT_DIR}/.env}"
@@ -49,6 +52,10 @@ case "${CODEX_WORKDIR}" in
 esac
 
 mkdir -p "$(dirname -- "${log_file}")"
+# Cap growth: failing runs log every retry, so keep one 1 MiB predecessor.
+if [ -f "${log_file}" ] && [ "$(wc -c < "${log_file}")" -gt 1048576 ]; then
+  mv -f -- "${log_file}" "${log_file}.1"
+fi
 exec >> "${log_file}" 2>&1
 
 timestamp() {

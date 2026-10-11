@@ -1,3 +1,6 @@
 .DS_Store
 scripts/.env
+scripts/.env.*
+!scripts/.env.example
 scripts/warmup.log
+scripts/warmup.log.*

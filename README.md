@@ -74,7 +74,7 @@ cp scripts/.env.example scripts/.env
 Default values:
 
 ```bash
-CODEX_MODEL="gpt-5.4-mini"
+CODEX_MODEL="gpt-6-luna"
 CODEX_PROMPT="hi"
 CODEX_REASONING_EFFORT="low"
 CODEX_WORKDIR=".."
