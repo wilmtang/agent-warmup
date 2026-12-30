@@ -1,20 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Ensure user-level and homebrew bin directories are on PATH (e.g. in cron)
-export PATH="${HOME}/.local/bin:/opt/homebrew/bin:${PATH}"
+# Ensure user-level and homebrew bin directories are available as fallbacks (e.g. in cron)
+export PATH="${PATH}:${HOME}/.local/bin:${HOME}/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin"
 
 # Resolve paths from this script, so cron works from any current directory.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${CODEX_WARMUP_ENV:-${SCRIPT_DIR}/.env}"
 
+usage() {
+  cat <<'EOF'
+Usage: warmup.sh [OPTION]
+
+Run or inspect the rolling 5-hour Codex warmup job.
+
+Options:
+  (none)            Run one warmup attempt immediately and update the rolling schedule
+  --cron            Cron-tick mode: run only when next scheduled run is due
+  --status          Print rolling schedule state and cron status (JSON)
+  --set-next TIME   Manually set next run time in CRON_TIMEZONE (e.g. 03:04 or 2026-12-14T03:04)
+  --init [...]      Initialize or preserve rolling state (passes remaining args to codex-warmup.py init)
+  -h, --help        Show this help message
+EOF
+}
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  usage
+  exit 0
+fi
+
 if [ ! -f "${ENV_FILE}" ]; then
-  echo "Missing ${ENV_FILE}. Copy scripts/.env.example to scripts/.env first."
+  echo "Missing ${ENV_FILE}. Copy scripts/.env.example to scripts/.env first." >&2
   exit 2
 fi
 
+# Export .env settings so codex-warmup.py reads them cleanly.
+set -a
 # shellcheck source=/dev/null
 source "${ENV_FILE}"
+set +a
 
 # Fail early when local config is incomplete.
 : "${CODEX_MODEL:?Set CODEX_MODEL in scripts/.env}"
@@ -32,86 +56,40 @@ source "${ENV_FILE}"
 : "${CODEX_RETRY_DELAY_SECONDS:?Set CODEX_RETRY_DELAY_SECONDS in scripts/.env}"
 : "${CODEX_ATTEMPT_TIMEOUT_SECONDS:?Set CODEX_ATTEMPT_TIMEOUT_SECONDS in scripts/.env}"
 
-enabled() {
-  case "${1}" in
-    1 | true | TRUE | yes | YES | on | ON) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-# Relative log paths live next to this script; absolute paths are respected.
-case "${CODEX_LOG_FILE}" in
-  /*) log_file="${CODEX_LOG_FILE}" ;;
-  *) log_file="${SCRIPT_DIR}/${CODEX_LOG_FILE}" ;;
-esac
-
-# Relative working directories are resolved from this script.
-case "${CODEX_WORKDIR}" in
-  /*) workdir="${CODEX_WORKDIR}" ;;
-  *) workdir="${SCRIPT_DIR}/${CODEX_WORKDIR}" ;;
-esac
-
-mkdir -p "$(dirname -- "${log_file}")"
-# Cap growth: failing runs log every retry, so keep one 1 MiB predecessor.
-if [ -f "${log_file}" ] && [ "$(wc -c < "${log_file}")" -gt 1048576 ]; then
-  mv -f -- "${log_file}" "${log_file}.1"
+if ! PYTHON_BIN="$(command -v python3)"; then
+  echo "ERROR: python3 not found on PATH." >&2
+  exit 127
 fi
-exec >> "${log_file}" 2>&1
 
-timestamp() {
-  if [ -n "${CRON_TIMEZONE:-}" ]; then
-    TZ="${CRON_TIMEZONE}" date -Is 2>/dev/null || TZ="${CRON_TIMEZONE}" date '+%Y-%m-%dT%H:%M:%S%z'
-  else
-    date -Is 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S%z'
-  fi
-}
+RUNNER="${SCRIPT_DIR}/codex-warmup.py"
 
-echo "=== $(timestamp) codex warmup starting ==="
-
-attempt=1
-max_attempts=$((CODEX_MAX_RETRIES + 1))
-
-while :; do
-  echo "attempt ${attempt} of ${max_attempts}"
-
-  # Build the Codex command from conservative defaults; .env can loosen them.
-  cmd=(
-    codex -a "${CODEX_APPROVAL_POLICY}" exec
-    --model "${CODEX_MODEL}"
-    -c "model_reasoning_effort=\"${CODEX_REASONING_EFFORT}\""
-    --sandbox "${CODEX_SANDBOX}"
-    --cd "${workdir}"
-  )
-
-  enabled "${CODEX_SKIP_GIT_REPO_CHECK}" && cmd+=(--skip-git-repo-check)
-  enabled "${CODEX_EPHEMERAL}" && cmd+=(--ephemeral)
-  enabled "${CODEX_IGNORE_USER_CONFIG}" && cmd+=(--ignore-user-config)
-  enabled "${CODEX_IGNORE_RULES}" && cmd+=(--ignore-rules)
-
-  cmd+=("${CODEX_PROMPT}")
-
-  # set -e would skip retry handling, so capture the command status manually.
-  set +e
-  if command -v timeout >/dev/null 2>&1; then
-    timeout "${CODEX_ATTEMPT_TIMEOUT_SECONDS}s" "${cmd[@]}" < /dev/null
-  else
-    "${cmd[@]}" < /dev/null
-  fi
-  status=$?
-  set -e
-
-  if [ "${status}" -eq 0 ]; then
-    echo "=== $(timestamp) codex warmup succeeded ==="
-    exit 0
-  fi
-
-  echo "attempt ${attempt} failed with status ${status}"
-  if [ "${attempt}" -ge "${max_attempts}" ]; then
-    echo "=== $(timestamp) codex warmup failed after ${attempt} attempts ==="
-    exit "${status}"
-  fi
-
-  attempt=$((attempt + 1))
-  # Back off by a fixed interval; default is one minute.
-  sleep "${CODEX_RETRY_DELAY_SECONDS}"
-done
+case "${1:-}" in
+  "")
+    exec "${PYTHON_BIN}" "${RUNNER}" run
+    ;;
+  --cron)
+    shift
+    exec "${PYTHON_BIN}" "${RUNNER}" run --cron "$@"
+    ;;
+  --status)
+    shift
+    exec "${PYTHON_BIN}" "${RUNNER}" status "$@"
+    ;;
+  --set-next)
+    shift
+    if [ $# -ne 1 ]; then
+      echo "ERROR: --set-next requires exactly one timestamp/time argument." >&2
+      exit 2
+    fi
+    exec "${PYTHON_BIN}" "${RUNNER}" set-next "$1"
+    ;;
+  --init)
+    shift
+    exec "${PYTHON_BIN}" "${RUNNER}" init "$@"
+    ;;
+  *)
+    echo "Unknown option: $1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

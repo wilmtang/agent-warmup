@@ -1,6 +1,12 @@
 .DS_Store
+._*
+__pycache__/
+*.py[cod]
 scripts/.env
 scripts/.env.*
 !scripts/.env.example
+!scripts/.env.claude.example
 scripts/warmup.log
 scripts/warmup.log.*
+scripts/claude-warmup.log
+scripts/claude-warmup.log.*
